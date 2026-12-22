@@ -464,6 +464,44 @@ describe("mcp-diet — oversized tools/call crash guard & secret redaction", () 
     expect(standaloneParsed.command).toBeNull();
   });
 
+  it("defaults the standalone server and descriptor to the package version", async () => {
+    const pkg = JSON.parse(await readFile(new URL("../package.json", import.meta.url), "utf8"));
+    const descriptor = JSON.parse(await readFile(new URL("../server.json", import.meta.url), "utf8"));
+    expect(descriptor.version).toBe(pkg.version);
+    expect(descriptor.packages).toContainEqual(
+      expect.objectContaining({ registryType: "npm", identifier: pkg.name, version: pkg.version }),
+    );
+
+    const clientIn = new PassThrough();
+    const clientOut = new PassThrough();
+    const server = startStandaloneMcpServer({ clientIn, clientOut });
+    try {
+      const firstLine = new Promise<string>((resolve) => {
+        let reply = "";
+        clientOut.on("data", (chunk: Buffer) => {
+          reply += chunk.toString();
+          if (reply.includes("\n")) resolve(reply.split("\n")[0]!);
+        });
+      });
+      clientIn.write(JSON.stringify({
+        jsonrpc: "2.0",
+        method: "initialize",
+        id: 1,
+        params: {
+          protocolVersion: "2025-03-26",
+          capabilities: {},
+          clientInfo: { name: "test-client", version: "1.0.0" },
+        },
+      }) + "\n");
+      expect(JSON.parse(await firstLine).result.serverInfo).toMatchObject({
+        name: pkg.name,
+        version: pkg.version,
+      });
+    } finally {
+      server.close();
+    }
+  });
+
   it("serves standalone MCP introspection requests (initialize, tools/list, resources/list, prompts/list, tools/call)", async () => {
     const clientIn = new PassThrough();
     const clientOut = new PassThrough();
@@ -719,7 +757,8 @@ describe("mcp-diet — oversized tools/call crash guard & secret redaction", () 
       });
     });
 
-    expect(out).toBe("0.3.1");
+    const pkg = JSON.parse(await readFile(new URL("../package.json", import.meta.url), "utf8"));
+    expect(out).toBe(pkg.version);
   });
 });
 
